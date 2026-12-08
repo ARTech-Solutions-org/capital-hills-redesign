@@ -3,7 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import multer from 'multer';
-import { db } from './db/index.js';
+import { getDb } from './db/index.js';
 import { contentBlocks, projects, directMessages, visitBookings } from './db/schema.js';
 import { eq, desc } from 'drizzle-orm';
 
@@ -45,8 +45,9 @@ const rootDir = fs.existsSync(path.resolve(__dirname, 'package.json'))
   ? __dirname
   : path.resolve(__dirname, '..');
 
-const uploadsDir = path.resolve(rootDir, 'uploads');
-if (!fs.existsSync(uploadsDir)) {
+const isVercel = !!process.env.VERCEL;
+const uploadsDir = isVercel ? path.resolve('/tmp', 'capital-hills-uploads') : path.resolve(rootDir, 'uploads');
+if (!isVercel && !fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
@@ -54,7 +55,7 @@ if (!fs.existsSync(uploadsDir)) {
 const distPath = path.resolve(rootDir, 'dist');
 const bundledUploads = path.resolve(distPath, 'uploads');
 try {
-  if (fs.existsSync(bundledUploads)) {
+  if (!isVercel && fs.existsSync(bundledUploads)) {
     const files = fs.readdirSync(bundledUploads);
     for (const f of files) {
       const srcFile = path.join(bundledUploads, f);
@@ -104,11 +105,17 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   res.setHeader('Surrogate-Control', 'no-store');
+  if (!process.env.DATABASE_URL) {
+    return res.status(503).json({ error: 'Database is not configured: set DATABASE_URL in the server environment' });
+  }
   next();
 });
 
 // 1. Upload images locally to GoDaddy server
 app.post('/api/upload', (req, res) => {
+  if (isVercel) {
+    return res.status(501).json({ error: 'Persistent uploads are not configured for Vercel' });
+  }
   upload.single('file')(req, res, (err) => {
     if (err) {
       console.error('Multer Upload Error:', err);
@@ -125,7 +132,7 @@ app.post('/api/upload', (req, res) => {
 // 2. Content Blocks (Generic text)
 app.get('/api/content', async (req, res) => {
   try {
-    const blocks = await db.select().from(contentBlocks);
+    const blocks = await getDb().select().from(contentBlocks);
     res.json(blocks);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch content' });
@@ -139,7 +146,7 @@ app.post('/api/content', async (req, res) => {
     if (value !== undefined) updateSet.value = value;
     if (valueAr !== undefined) updateSet.valueAr = valueAr;
 
-    await db.insert(contentBlocks).values({
+    await getDb().insert(contentBlocks).values({
       id,
       value: value !== undefined ? value : '',
       valueAr: valueAr !== undefined ? valueAr : null,
@@ -157,7 +164,7 @@ app.post('/api/content', async (req, res) => {
 // 3. Projects
 app.get('/api/projects', async (req, res) => {
   try {
-    const allProjects = await db.select().from(projects).orderBy(projects.createdAt);
+    const allProjects = await getDb().select().from(projects).orderBy(projects.createdAt);
     res.json(allProjects);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch projects' });
@@ -167,7 +174,7 @@ app.get('/api/projects', async (req, res) => {
 app.post('/api/projects', async (req, res) => {
   try {
     const { id, createdAt, updatedAt, ...projectData } = req.body;
-    const newProject = await db.insert(projects).values(projectData).returning();
+    const newProject = await getDb().insert(projects).values(projectData).returning();
     res.json(newProject[0]);
   } catch (error) {
     console.error(error);
@@ -178,7 +185,7 @@ app.post('/api/projects', async (req, res) => {
 app.put('/api/projects/:id', async (req, res) => {
   try {
     const { id, createdAt, updatedAt, ...updateData } = req.body;
-    const updated = await db.update(projects)
+    const updated = await getDb().update(projects)
       .set({ ...updateData, updatedAt: new Date() })
       .where(eq(projects.id, parseInt(req.params.id)))
       .returning();
@@ -191,7 +198,7 @@ app.put('/api/projects/:id', async (req, res) => {
 
 app.delete('/api/projects/:id', async (req, res) => {
   try {
-    await db.delete(projects).where(eq(projects.id, parseInt(req.params.id)));
+    await getDb().delete(projects).where(eq(projects.id, parseInt(req.params.id)));
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to delete project' });
@@ -200,7 +207,7 @@ app.delete('/api/projects/:id', async (req, res) => {
 
 app.get('/api/messages', async (req, res) => {
   try {
-    const allMessages = await db.select().from(directMessages).orderBy(desc(directMessages.createdAt));
+    const allMessages = await getDb().select().from(directMessages).orderBy(desc(directMessages.createdAt));
     res.json(allMessages);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch messages' });
@@ -210,7 +217,7 @@ app.get('/api/messages', async (req, res) => {
 app.post('/api/messages', async (req, res) => {
   try {
     const { name, phone, email, message } = req.body;
-    await db.insert(directMessages).values({ name, phone, email, message });
+    await getDb().insert(directMessages).values({ name, phone, email, message });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to save message' });
@@ -219,7 +226,7 @@ app.post('/api/messages', async (req, res) => {
 
 app.patch('/api/messages/read', async (req, res) => {
   try {
-    await db.update(directMessages).set({ isRead: true });
+    await getDb().update(directMessages).set({ isRead: true });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to mark as read' });
@@ -229,7 +236,7 @@ app.patch('/api/messages/read', async (req, res) => {
 app.delete('/api/messages/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    await db.delete(directMessages).where(eq(directMessages.id, id));
+    await getDb().delete(directMessages).where(eq(directMessages.id, id));
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to delete message' });
@@ -239,7 +246,7 @@ app.delete('/api/messages/:id', async (req, res) => {
 // --- VISIT BOOKINGS ROUTES ---
 app.get('/api/visits', async (req, res) => {
   try {
-    const allVisits = await db.select().from(visitBookings).orderBy(desc(visitBookings.createdAt));
+    const allVisits = await getDb().select().from(visitBookings).orderBy(desc(visitBookings.createdAt));
     res.json(allVisits);
   } catch (error) {
     console.error('Failed to fetch visits:', error);
@@ -254,7 +261,7 @@ app.post('/api/visits', async (req, res) => {
     if (!name || !phone || !finalDate) {
       return res.status(400).json({ error: 'Name, phone, and visit date are required' });
     }
-    const [inserted] = await db.insert(visitBookings).values({
+    const [inserted] = await getDb().insert(visitBookings).values({
       projectName: (projectName || 'General Visit').trim(),
       name: name.trim(),
       phone: phone.trim(),
@@ -271,7 +278,7 @@ app.post('/api/visits', async (req, res) => {
 
 app.patch('/api/visits/read-all', async (req, res) => {
   try {
-    await db.update(visitBookings).set({ isRead: true });
+    await getDb().update(visitBookings).set({ isRead: true });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to mark all visits as read' });
@@ -286,7 +293,7 @@ app.patch('/api/visits/:id', async (req, res) => {
     if (status !== undefined) updateData.status = status;
     if (isRead !== undefined) updateData.isRead = isRead;
     if (notes !== undefined) updateData.notes = notes;
-    await db.update(visitBookings).set(updateData).where(eq(visitBookings.id, id));
+    await getDb().update(visitBookings).set(updateData).where(eq(visitBookings.id, id));
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to update visit' });
@@ -296,7 +303,7 @@ app.patch('/api/visits/:id', async (req, res) => {
 app.delete('/api/visits/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    await db.delete(visitBookings).where(eq(visitBookings.id, id));
+    await getDb().delete(visitBookings).where(eq(visitBookings.id, id));
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed to delete visit' });
@@ -344,7 +351,9 @@ app.use((req, res) => {
 const isPassenger = typeof (globalThis as any).PhusionPassenger !== 'undefined' || !!process.env.PASSENGER_APP_ENV;
 const portEnv = process.env.PORT;
 
-if (typeof (globalThis as any).PhusionPassenger !== 'undefined') {
+if (isVercel) {
+  // Vercel invokes the exported Express app for each request.
+} else if (typeof (globalThis as any).PhusionPassenger !== 'undefined') {
   (app as any).listen('passenger', () => {
     console.log('Server running with Phusion Passenger (hook)');
   });

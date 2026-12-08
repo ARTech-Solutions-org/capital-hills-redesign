@@ -263,7 +263,7 @@ export default function Admin() {
     setUploadingImage(true);
 
     try {
-      const newUrls = [];
+      const newUrls: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const formData = new FormData();
@@ -690,10 +690,15 @@ export default function Admin() {
               <div className="flex items-center gap-3">
                 <AlertTriangle className="w-5 h-5 text-red-500 shrink-0" />
                 <div>
-                  <p className="font-bold text-sm">تعذر الاتصال بسيرفر البيانات المحلي (Backend API Server)</p>
+                  <p className="font-bold text-sm">تعذر تحميل بيانات لوحة التحكم</p>
                   <p className="text-xs text-red-600 mt-0.5 font-sans">
-                    يرجى التأكد من تشغيل سيرفر الـ API في نافذة تيرمينال منفصلة عبر: <code className="bg-red-100 px-1.5 py-0.5 rounded font-mono font-bold">npm run dev:server</code>
+                    {import.meta.env.DEV ? (
+                      <>تأكد من تشغيل سيرفر الـ API عبر: <code className="bg-red-100 px-1.5 py-0.5 rounded font-mono font-bold">npm run dev:server</code></>
+                    ) : (
+                      <>تحقق من إعدادات قاعدة البيانات وسجل أخطاء وظائف الاستضافة.</>
+                    )}
                   </p>
+                  <p className="text-xs text-red-600 mt-1 font-sans">{fetchError}</p>
                 </div>
               </div>
               <button onClick={fetchData} className="px-3.5 py-1.5 bg-red-600 text-white text-xs font-bold rounded-lg hover:bg-red-700 transition flex items-center gap-1.5 shrink-0 self-start sm:self-auto">

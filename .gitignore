@@ -5,6 +5,7 @@ dist-ssr
 .env
 .env.*
 !.env.example
+dburls.txt
 .vite
 server.js
 /uploads/

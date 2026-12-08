@@ -15,9 +15,11 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config({ path: path.resolve(__dirname, '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL is missing in environment variables!");
-}
+export function getDb() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error('DATABASE_URL is missing in environment variables');
+  }
 
-const sql = neon(process.env.DATABASE_URL || '');
-export const db = drizzle(sql, { schema });
+  return drizzle(neon(connectionString), { schema });
+}
